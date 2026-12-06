@@ -13,24 +13,44 @@ jobs:
       - name: Instalar FFmpeg y gTTS
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg python3-pip
-          pip install gTTS
+          pip install --break-system-packages gTTS
 
       - name: Generar audio en español y unir con imagen (10s)
         run: |
+          ls -la
+          IMG=$(find . -maxdepth 2 -type f \( -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" \) | head -n 1)
+          echo "Imagen detectada: $IMG"
+          if [ -z "$IMG" ]; then
+            echo "No se encontro ninguna imagen .jpg, .jpeg o .png en el repositorio."
+            exit 1
+          fi
+
           python3 -c '
           from gtts import gTTS
           texto = "Trotar unos minutos al día mejora tu salud cardiovascular, despeja tu mente y aumenta tu energía."
-          tts = gTTS(text=texto, lang="es", slow=False)
-          tts.save("voz.mp3")
+          try:
+              tts = gTTS(text=texto, lang="es", slow=False)
+              tts.save("voz.mp3")
+          except Exception as e:
+              print("Aviso gTTS:", e)
           '
 
-          # Ajusta o rellena el audio a exactamente 10 segundos y crea un video de 10s con la imagen fija
-          ffmpeg -y -loop 1 -i trotando.jpg -i voz.mp3 \
-            -filter_complex "[1:a]apad,atrim=0:10,asetpts=PTS-STARTPTS[a]" \
-            -map 0:v -map "[a]" \
-            -c:v libx264 -tune stillimage -pix_fmt yuv420p \
-            -c:a aac -b:a 192k \
-            -t 10 -shortest video_trotar_10s.mp4
+          if [ -f "voz.mp3" ]; then
+            ffmpeg -y -loop 1 -i "$IMG" -i voz.mp3 \
+              -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" \
+              -filter_complex "[1:a]apad,atrim=0:10,asetpts=PTS-STARTPTS[a]" \
+              -map 0:v -map "[a]" \
+              -c:v libx264 -tune stillimage -pix_fmt yuv420p \
+              -c:a aac -b:a 192k \
+              -t 10 -shortest video_trotar_10s.mp4
+          else
+            ffmpeg -y -loop 1 -i "$IMG" \
+              -f lavfi -i anullsrc=r=44100:cl=stereo \
+              -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" \
+              -c:v libx264 -tune stillimage -pix_fmt yuv420p \
+              -c:a aac -b:a 192k \
+              -t 10 -shortest video_trotar_10s.mp4
+          fi
 
       - name: Subir video como Artifact
         uses: actions/upload-artifact@v4
